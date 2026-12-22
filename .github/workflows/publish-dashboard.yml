@@ -7,6 +7,12 @@ on:
   schedule:
     - cron: '17 */2 * * *'
   workflow_dispatch:
+    inputs:
+      publish_snapshot:
+        description: Publish the saved dashboard instead of refreshing live data
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -16,7 +22,7 @@ concurrency:
 
 jobs:
   publish-snapshot:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_snapshot)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,7 +36,7 @@ jobs:
           retention-days: 1
 
   refresh:
-    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.publish_snapshot))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release-tracker-refresh
