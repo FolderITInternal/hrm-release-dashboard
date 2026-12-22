@@ -14,6 +14,8 @@ The `site/` directory contains the initial public snapshot. The publishing workf
    | `RELEASE_TRACKER_GITHUB_TOKEN` | Read contents in `hrm-orchestrator`, `product-specifications` and the dashboard's component repositories. Read pull requests in `product-specifications`. |
    | `RELEASE_TRACKER_JIRA_API_TOKEN` | Scoped API token with `read:jira-work` for a Jira service account with Browse Projects in Staff and Recruitment. |
 
+   The release inventory excludes `erp-infra-deployment` and `erp-ms-person`. A fine-grained GitHub token that is pending organization approval can read public resources only.
+
 3. GitHub runs the workflow every two hours. It waits for both credentials before trying its first refresh. The Jira site ID is stored separately in the environment variable `RELEASE_TRACKER_JIRA_CLOUD_ID`. Check the first run under **Actions → Publish release dashboard**. A failed refresh leaves the last successful deployment online.
 
 To redeploy the checked-in snapshot, run the publishing workflow with `publish_snapshot` enabled. Scheduled runs always refresh from live sources.
