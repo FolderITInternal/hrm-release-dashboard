@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_jira:
+        description: Verify Jira ticket coverage without publishing
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -22,7 +27,7 @@ concurrency:
 
 jobs:
   publish-snapshot:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_snapshot)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_snapshot && !inputs.verify_jira)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,7 +41,7 @@ jobs:
           retention-days: 1
 
   refresh:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.publish_snapshot))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.publish_snapshot && !inputs.verify_jira))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release-tracker-refresh
@@ -48,9 +53,10 @@ jobs:
         env:
           HAS_GITHUB: ${{ secrets.RELEASE_TRACKER_GITHUB_TOKEN != '' }}
           HAS_JIRA_CLOUD_ID: ${{ vars.RELEASE_TRACKER_JIRA_CLOUD_ID != '' }}
-          HAS_JIRA_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_API_TOKEN != '' }}
+          HAS_JIRA_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_USER_API_TOKEN != '' }}
+          HAS_JIRA_EMAIL: ${{ vars.RELEASE_TRACKER_JIRA_EMAIL != '' }}
         run: |
-          if [[ "$HAS_GITHUB" == true && "$HAS_JIRA_CLOUD_ID" == true && "$HAS_JIRA_TOKEN" == true ]]; then
+          if [[ "$HAS_GITHUB" == true && "$HAS_JIRA_CLOUD_ID" == true && "$HAS_JIRA_TOKEN" == true && "$HAS_JIRA_EMAIL" == true ]]; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             echo '::notice::Live refresh is waiting for the GitHub and Jira integration credentials.'
@@ -78,7 +84,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TRACKER_GITHUB_TOKEN }}
           JIRA_CLOUD_ID: ${{ vars.RELEASE_TRACKER_JIRA_CLOUD_ID }}
-          JIRA_API_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_API_TOKEN }}
+          JIRA_EMAIL: ${{ vars.RELEASE_TRACKER_JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_USER_API_TOKEN }}
         run: npm run release:tracker -- --require-live --out ../site
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: steps.credentials.outputs.ready == 'true'
@@ -86,6 +93,71 @@ jobs:
         with:
           path: site
           retention-days: 1
+
+  verify-jira:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.verify_jira
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-tracker-refresh
+    steps:
+      - name: Count Jira issues and fingerprint ticket keys
+        env:
+          JIRA_CLOUD_ID: ${{ vars.RELEASE_TRACKER_JIRA_CLOUD_ID }}
+          JIRA_EMAIL: ${{ vars.RELEASE_TRACKER_JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_USER_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import http.client
+          import json
+          import os
+          import uuid
+
+          required = ("JIRA_CLOUD_ID", "JIRA_EMAIL", "JIRA_API_TOKEN")
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit("Missing Jira configuration: " + ", ".join(missing))
+          cloud_id = str(uuid.UUID(os.environ["JIRA_CLOUD_ID"]))
+          credential = base64.b64encode(
+              f"{os.environ['JIRA_EMAIL']}:{os.environ['JIRA_API_TOKEN']}".encode()
+          ).decode()
+          headers = {
+              "Authorization": "Basic " + credential,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+          jira = http.client.HTTPSConnection("api.atlassian.com", timeout=30)
+          query = {
+              "jql": "project in (HRM, REC) ORDER BY key ASC",
+              "fields": ["key"],
+              "maxResults": 50,
+          }
+          keys = {"HRM": set(), "REC": set()}
+          tokens = set()
+          while True:
+              jira.request("POST", f"/ex/jira/{cloud_id}/rest/api/3/search/jql", json.dumps(query), headers)
+              response = jira.getresponse()
+              if response.status != 200:
+                  raise SystemExit(f"Jira search failed with HTTP {response.status}")
+              page = json.load(response)
+              for issue in page["issues"]:
+                  key = issue["key"]
+                  keys[key.split("-", 1)[0]].add(key)
+              if page.get("isLast") is True:
+                  break
+              token = page.get("nextPageToken")
+              if not token or token in tokens:
+                  raise SystemExit("Jira returned an incomplete result")
+              tokens.add(token)
+              query["nextPageToken"] = token
+          jira.close()
+          for project, issue_keys in keys.items():
+              digest = hashlib.sha256("\n".join(sorted(issue_keys)).encode()).hexdigest()
+              print(f"{project}: {len(issue_keys)} issues; key SHA-256: {digest}")
+          if not all(keys.values()):
+              raise SystemExit("Jira results must include both projects")
+          PY
 
   deploy:
     needs: [publish-snapshot, refresh]
