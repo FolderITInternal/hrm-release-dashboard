@@ -30,12 +30,27 @@ jobs:
           retention-days: 1
 
   refresh:
-    if: github.event_name != 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_TRACKER_REFRESH_ENABLED == 'true'
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release-tracker-refresh
+    outputs:
+      uploaded: ${{ steps.artifact.outcome == 'success' && steps.credentials.outputs.ready == 'true' }}
     steps:
+      - name: Check whether refresh credentials are configured
+        id: credentials
+        env:
+          HAS_GITHUB: ${{ secrets.RELEASE_TRACKER_GITHUB_TOKEN != '' }}
+          HAS_JIRA_EMAIL: ${{ secrets.RELEASE_TRACKER_JIRA_EMAIL != '' }}
+          HAS_JIRA_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_API_TOKEN != '' }}
+        run: |
+          if [[ "$HAS_GITHUB" == true && "$HAS_JIRA_EMAIL" == true && "$HAS_JIRA_TOKEN" == true ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Live refresh is waiting for the GitHub and Jira integration credentials.'
+          fi
       - name: Check out the private orchestrator
+        if: steps.credentials.outputs.ready == 'true'
         uses: actions/checkout@v4
         with:
           repository: FolderITInternal/hrm-orchestrator
@@ -44,12 +59,15 @@ jobs:
           persist-credentials: false
           path: generator
       - uses: actions/setup-node@v4
+        if: steps.credentials.outputs.ready == 'true'
         with:
           node-version: '24'
       - name: Install generator dependencies
+        if: steps.credentials.outputs.ready == 'true'
         working-directory: generator
         run: npm ci --ignore-scripts
       - name: Generate the public reports from live data
+        if: steps.credentials.outputs.ready == 'true'
         working-directory: generator
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TRACKER_GITHUB_TOKEN }}
@@ -57,13 +75,15 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_API_TOKEN }}
         run: npm run release:tracker -- --require-live --out ../site
       - uses: actions/upload-pages-artifact@v3
+        if: steps.credentials.outputs.ready == 'true'
+        id: artifact
         with:
           path: site
           retention-days: 1
 
   deploy:
     needs: [publish-snapshot, refresh]
-    if: always() && (needs.publish-snapshot.result == 'success' || needs.refresh.result == 'success')
+    if: always() && (needs.publish-snapshot.result == 'success' || (needs.refresh.result == 'success' && needs.refresh.outputs.uploaded == 'true'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

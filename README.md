@@ -15,6 +15,6 @@ The `site/` directory contains the initial public snapshot. The publishing workf
    | `RELEASE_TRACKER_JIRA_EMAIL` | Jira integration account with Browse Projects in Staff and Recruitment. |
    | `RELEASE_TRACKER_JIRA_API_TOKEN` | API token for that account on the Folder IT Jira Cloud site. |
 
-3. Set the repository Actions variable `RELEASE_TRACKER_REFRESH_ENABLED` to `true`. GitHub runs the workflow every two hours. Check the first run under **Actions → Publish release dashboard**. A failed refresh leaves the last successful deployment online.
+3. GitHub runs the workflow every two hours. It waits for all three credentials before trying its first refresh. Check the first run under **Actions → Publish release dashboard**. A failed refresh leaves the last successful deployment online.
 
 The GitHub Pages site is public. The hosted build uploads only the generated HTML and Markdown files. Standard GitHub-hosted runners are free for public repositories. GitHub may disable schedules after 60 days without repository activity.
