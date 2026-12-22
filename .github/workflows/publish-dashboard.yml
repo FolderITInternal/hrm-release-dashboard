@@ -47,10 +47,10 @@ jobs:
         id: credentials
         env:
           HAS_GITHUB: ${{ secrets.RELEASE_TRACKER_GITHUB_TOKEN != '' }}
-          HAS_JIRA_EMAIL: ${{ secrets.RELEASE_TRACKER_JIRA_EMAIL != '' }}
+          HAS_JIRA_CLOUD_ID: ${{ vars.RELEASE_TRACKER_JIRA_CLOUD_ID != '' }}
           HAS_JIRA_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_API_TOKEN != '' }}
         run: |
-          if [[ "$HAS_GITHUB" == true && "$HAS_JIRA_EMAIL" == true && "$HAS_JIRA_TOKEN" == true ]]; then
+          if [[ "$HAS_GITHUB" == true && "$HAS_JIRA_CLOUD_ID" == true && "$HAS_JIRA_TOKEN" == true ]]; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             echo '::notice::Live refresh is waiting for the GitHub and Jira integration credentials.'
@@ -77,7 +77,7 @@ jobs:
         working-directory: generator
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TRACKER_GITHUB_TOKEN }}
-          JIRA_EMAIL: ${{ secrets.RELEASE_TRACKER_JIRA_EMAIL }}
+          JIRA_CLOUD_ID: ${{ vars.RELEASE_TRACKER_JIRA_CLOUD_ID }}
           JIRA_API_TOKEN: ${{ secrets.RELEASE_TRACKER_JIRA_API_TOKEN }}
         run: npm run release:tracker -- --require-live --out ../site
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
